@@ -1,0 +1,166 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import '../Service/service.dart';
+
+class QuizScreen extends StatefulWidget {
+  final String category;
+  final String userId;
+
+  QuizScreen({super.key, required this.category, required this.userId});
+
+  @override
+  State<QuizScreen> createState() => _QuizScreenState();
+}
+
+class _QuizScreenState extends State<QuizScreen> {
+  List<Map<String, dynamic>> questions = [];
+  int currentQuestionIndex = 0;
+  List<String> options = []; // 4 options - 1 answer + 3 wrong
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    fetchQuizzes();
+  }
+
+  Future<void> fetchQuizzes() async {
+    setState(() {
+      loading = true;
+    });
+    try {
+      // Fetch 10 questions from the API - you may adjust the number
+      final url = Uri.parse("https://api.api-ninjas.com/v1/trivia?category=${widget.category}");
+      final response = await http.get(url, headers: {
+        "Content-Type": "application/json",
+        "X-Api-Key": API_KEY,
+      });
+      if (response.statusCode == 200) {
+        List<dynamic> jsonData = jsonDecode(response.body);
+        questions = List<Map<String, dynamic>>.from(jsonData);
+        if (questions.isNotEmpty) {
+          prepareOptions();
+        }
+      } else {
+        // handle API error here
+        print("API error: ${response.statusCode}");
+      }
+    } catch (e) {
+      print("Error fetching quiz data: $e");
+    }
+    setState(() {
+      loading = false;
+    });
+  }
+
+  // Generate 3 random words as wrong options
+  Future<List<String>> getWrongOptions() async {
+    List<String> wrongOptions = [];
+    try {
+      final url = Uri.parse("https://api.api-ninjas.com/v1/randomword?limit=3");
+      final response = await http.get(url, headers: {
+        "Content-Type": "application/json",
+        "X-Api-Key": API_KEY,
+      });
+      if (response.statusCode == 200) {
+        List<dynamic> wordList = jsonDecode(response.body);
+        wrongOptions = wordList.map((w) => w.toString()).toList();
+      }
+    } catch (e) {
+      print("Error getting wrong options: $e");
+    }
+    return wrongOptions;
+  }
+
+  void prepareOptions() async {
+    if (questions.isEmpty) return;
+    final answer = questions[currentQuestionIndex]['answer'] ?? "";
+    List<String> wrongOptions = await getWrongOptions();
+
+    // Filter out the correct answer from wrong options if included accidentally
+    wrongOptions.removeWhere((option) => option.toLowerCase() == answer.toString().toLowerCase());
+
+    // Take first 3 wrong options; if not enough wrong words, fill with dummy options
+    wrongOptions = wrongOptions.take(3).toList();
+    while (wrongOptions.length < 3) {
+      wrongOptions.add('Option${Random().nextInt(100)}');
+    }
+
+    // Combine answer and wrong options and shuffle
+    options = [answer.toString(), ...wrongOptions];
+    options.shuffle();
+
+    setState(() {});
+  }
+
+  void nextQuestion() {
+    if (currentQuestionIndex < questions.length - 1) {
+      currentQuestionIndex++;
+      prepareOptions();
+    } else {
+      // End of quiz - you can navigate or show results here
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("You've reached the end of the quiz.")));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return Scaffold(
+          appBar: AppBar(title: Text("Quiz")),
+          body: const Center(child: CircularProgressIndicator()));
+    }
+
+    if (questions.isEmpty) {
+      return Scaffold(
+          appBar: AppBar(title: Text("Quiz")),
+          body: const Center(child: Text("No questions available.")));
+    }
+
+    final question = questions[currentQuestionIndex]['question'] ?? "";
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text("Category: ${widget.category}"),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          children: [
+            Text(
+              "Question ${currentQuestionIndex + 1}/${questions.length}",
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              question,
+              style: const TextStyle(fontSize: 18),
+            ),
+            const SizedBox(height: 20),
+            for (int i = 0; i < options.length; i++)
+              ListTile(
+                title: Text(options[i]),
+                leading: Radio<String>(
+                  value: options[i],
+                  groupValue: null, // You can manage this to detect selection if needed
+                  onChanged: (value) {
+                    // handle selected option if you want
+                  },
+                ),
+              ),
+            const Spacer(),
+            ElevatedButton(
+              onPressed: nextQuestion,
+              child: const Text("Next"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
